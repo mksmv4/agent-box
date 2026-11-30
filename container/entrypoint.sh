@@ -42,12 +42,14 @@ for f in $(printf '%s' "$statusline" | grep -o "$home/\.claude/[^ \"']*" || true
   take "${f#$home/}"
 done
 
-# настройки сессии: регистрация хука context-guard из образа — при наличии скрипта хука; язык, модель, effort, приписка коммитов и строка состояния — с хоста
-[ -f "$home/.claude/hooks/context-guard.sh" ] && hook=true || hook=false
-jq -n --argjson hook "$hook" --arg sl "$statusline" \
+# настройки сессии: хуки из базовых настроек образа — те, чьи скрипты перенесены с хоста; язык, модель, effort, приписка коммитов и строка состояния — с хоста
+scripts=$(jq -r '.hooks[][].hooks[].command' /etc/claude-box/settings.json \
+  | while read -r c; do [ -f "$c" ] && echo "$c"; done | jq -R . | jq -s .)
+jq -n --argjson scripts "$scripts" --arg sl "$statusline" \
   --slurpfile base /etc/claude-box/settings.json --slurpfile hs "$hs" '
   ($hs[0] // {}) as $h
-  | (if $hook then $base[0] else {} end)
+  | ($base[0] | .hooks |= (map_values(map(select(all(.hooks[]; .command | IN($scripts[])))))
+      | with_entries(select(.value != []))))
   * ($h | {language, model, effortLevel, modelSettings, attribution, includeCoAuthoredBy} | with_entries(select(.value != null)))
   * (if $sl != "" then {statusLine: ($h.statusLine + {command: $sl})} else {} end)' > "$home/.claude/settings.json"
 chown node:node "$home/.claude/settings.json"

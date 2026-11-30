@@ -3,7 +3,7 @@
 # Сборка — из корня репозитория agent-box: docker compose build claude
 FROM node:20
 
-# jq — сборка настроек при старте и хук context-guard; python3-venv — чтение .env проекта при старте, виртуальные окружения и pip для Python-проектов;
+# jq — сборка настроек при старте и хук context-guard; python3-venv — чтение .env проекта при старте, хук секретов, виртуальные окружения и pip для Python-проектов;
 # iptables — ограничение сети итераций движка
 RUN apt-get update && apt-get install -y --no-install-recommends jq python3-venv iptables \
  && rm -rf /var/lib/apt/lists/*

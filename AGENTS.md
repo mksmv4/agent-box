@@ -38,6 +38,6 @@ agent-box — обвязка проектов под работу с Claude Code
 - `container/entrypoint.sh` — скрипт запуска контейнера
 - `container/env-run.py` — чтение `.env` проекта по правилам Compose и запуск Claude Code с его переменными
 - `container/firewall.sh` — ограничение сети итераций движка: точка входа контейнера перед скриптом запуска
-- `container/settings.json` — базовые настройки образа с регистрацией хука context-guard
+- `container/settings.json` — базовые настройки образа с регистрацией хуков context-guard и секретов
 - `compose.yml` — сервис `claude` этого репозитория
 - `.claude/settings.json` — настройки Claude Code этого репозитория: `claudeMdExcludes` для `template/`
