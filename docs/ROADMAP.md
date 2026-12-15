@@ -16,6 +16,7 @@
   - [x] [qa-frames](tasks/qa-frames.md)
   - [x] [orchestrator-helper](tasks/orchestrator-helper.md)
   - [x] [loop-api](tasks/loop-api.md)
+  - [ ] [orchestrator-substance](tasks/orchestrator-substance.md)
 - [ ] Страница задачи для возвращения в контекст — пользователь, открывший страницу задачи оркестратора через несколько часов, сразу понимает, что за задача, где она сейчас и какое решение от него ждут, а подробности находит навигацией. Сначала ресерч по жалобе пользователя на страницу задачи sandbox-rule 2026-10-12, затем переделка правил страниц и примеров по его итогам.
   - [x] [page-research](tasks/page-research.md)
   - [x] [page-rules](tasks/page-rules.md)
