@@ -54,7 +54,7 @@ jq -n --argjson scripts "$scripts" --arg sl "$statusline" \
   * (if $sl != "" then {statusLine: ($h.statusLine + {command: $sl})} else {} end)' > "$home/.claude/settings.json"
 chown node:node "$home/.claude/settings.json"
 
-# конфиг agent-box — config.yml клона: порог раздела документации для /box-init и протокола, свежая копия в /etc/claude-box/config.yml, агенту только на чтение.
+# конфиг agent-box — config.yml клона: порог раздела документации для /box-init и протокола и модель агента сверки /box-task, свежая копия в /etc/claude-box/config.yml, агенту только на чтение.
 # Клон — цель ссылки ~/.local/bin/agent-loop.sh хоста, путь хоста: от него отрезаются ведущие части, пока остаток не найдётся в домашней папке хоста.
 # Клон вне домашней папки хоста или ссылки нет — копии нет, сессии берут порог по умолчанию
 conf=/etc/claude-box/config.yml
