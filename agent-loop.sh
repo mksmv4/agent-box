@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Движок автоцикла: итерации /box-next по задаче проекта, пока статус таск-файла «в работе» или «блокер» с ответом пользователя.
-# Запуск на хосте из папки проекта: agent-loop.sh [--host | --no-firewall] [--api] [--quiet] [--resume <id>] <задача>; из любой папки — путём к таск-файлу: agent-loop.sh [--host | --no-firewall] [--api] [--quiet] [--resume <id>] <проект>/docs/tasks/<задача>.md
+# Запуск на хосте из папки проекта: agent-loop.sh [--host | --no-firewall] [--api] [--quiet] [--model <модель>] [--resume <id>] <задача>; из любой папки — путём к таск-файлу: agent-loop.sh [--host | --no-firewall] [--api] [--quiet] [--model <модель>] [--resume <id>] <проект>/docs/tasks/<задача>.md
 # --resume <id> — первая итерация запуска продолжает сессию, оборванную сбоем сети, API или лимитом подписки; дальше цикл идёт свежими сессиями.
+# Модель итерации — по этапу первого открытого шага очереди из config.yml; --model <модель> — одна модель всем итерациям запуска вместо моделей этапов.
 # Первый раз на машине — ./agent-loop.sh в папке клона: скрипт ставит себя, box-connect, box-update и box-claude командами ссылками в ~/.local/bin.
 # Итерации идут в контейнере — сервисе claude из claude-box.yml проекта: сеть ограничена списком адресов, режим без вопросов о разрешениях;
 # --no-firewall — сеть контейнера открыта, режим auto; --host — итерации claude хоста в режиме auto.
@@ -10,7 +11,7 @@
 # Уведомления в Telegram — при TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID в ~/.config/agent-loop.env, иначе остановки видны только в терминале;
 # --quiet — остановки только в терминале и при настроенном боте.
 # Журнал цикла — .git/agent-loop.log проекта, путь — в строке старта: запуски, итерации с ходом сессии, остановки.
-# Пределы цикла — config.yml рядом с движком в клоне agent-box, один на все проекты, строки «ключ: целое число»; нет файла или ключа — значение по умолчанию ниже.
+# Пределы цикла и модели этапов — config.yml рядом с движком в клоне agent-box, один на все проекты, строки «ключ: значение»; нет файла или ключа — значение по умолчанию ниже.
 # Код выхода: 0 — «готово» или лимит итераций; 1 — остановка, ждущая пользователя; 2 — движок не запустился; 130 — Ctrl+C.
 # Правило песочницы claude-box для сессии Claude хоста, которая ведёт движок, — agent-loop.sh --sandbox-rule человеком в терминале, раз на машину:
 # исключение классификатора режима auto в ~/.claude/settings.json; повторный запуск заменяет его. Код выхода: 0 — Claude Code видит правило; 1 — не видит; 2 — не записано.
@@ -22,6 +23,10 @@ pause=10      # секунд между итерациями — окно чис
 max_idle=3    # итераций подряд без прогресса
 max_turns=200 # потолок ходов итерации
 alert=60      # минут итерации до алерта таймера
+# модели итераций по этапам очереди по умолчанию, переменная — ключ config.yml; поверх — config.yml клона
+research_model=opus setup_check_model=opus work_model=sonnet review_model=opus qa_model=sonnet
+# алиасы моделей Claude Code, которые принимают ключи моделей конфига и флаг --model: опечатку Claude Code при старте пропускает, и падает первый запрос итерации
+models='opus sonnet haiku fable'
 
 say() { printf 'agent-loop: %s\n' "$*"; }
 
@@ -124,13 +129,18 @@ if ! command -v agent-loop.sh >/dev/null || ! command -v box-connect >/dev/null 
   esac
 fi
 
-host= open= api= quiet= resume_id=
+host= open= api= quiet= resume_id= model=
 while :; do
   case ${1:-} in
     --host) host=1 ;;
     --no-firewall) open=1 ;;
     --api) api=1 ;;
     --quiet) quiet=1 ;;
+    --model)
+      [[ -n ${2:-} && " $models " == *" $2 "* ]] || stop 2 "--model ждёт алиас модели: opus, sonnet, haiku или fable, получено «${2:-}»"
+      model=$2
+      shift
+      ;;
     --resume)
       [[ ${2:-} =~ ^[0-9a-f-]{36}$ ]] || stop 2 "--resume ждёт id сессии, получено «${2:-}»"
       resume_id=$2
@@ -140,10 +150,10 @@ while :; do
   esac
   shift
 done
-usage="запуск: $me [--host | --no-firewall] [--api] [--quiet] [--resume <id>] <задача> из папки проекта или $me [--host | --no-firewall] [--api] [--quiet] [--resume <id>] <путь к таск-файлу> из любой папки; правило песочницы claude-box для сессии Claude хоста — $me --sandbox-rule"
+usage="запуск: $me [--host | --no-firewall] [--api] [--quiet] [--model <модель>] [--resume <id>] <задача> из папки проекта или $me [--host | --no-firewall] [--api] [--quiet] [--model <модель>] [--resume <id>] <путь к таск-файлу> из любой папки; правило песочницы claude-box для сессии Claude хоста — $me --sandbox-rule"
 [ $# -eq 0 ] && { say "$usage"; exit 0; }
 if [ "$1" = --sandbox-rule ]; then
-  [ $# -eq 1 ] && [ -z "$host$open$api$quiet$resume_id" ] || { echo "$usage" >&2; exit 2; }
+  [ $# -eq 1 ] && [ -z "$host$open$api$quiet$resume_id$model" ] || { echo "$usage" >&2; exit 2; }
   sandbox_rule
 fi
 [ $# -eq 1 ] && [ -n "$1" ] || { echo "$usage" >&2; exit 2; }
@@ -159,7 +169,7 @@ case $1 in
   *) task=$1 ;;
 esac
 target=${path:-$task}
-again="$me${host:+ --host}${open:+ --no-firewall}${api:+ --api}${quiet:+ --quiet} $target"
+again="$me${host:+ --host}${open:+ --no-firewall}${api:+ --api}${quiet:+ --quiet}${model:+ --model $model} $target"
 run=docker
 [ -z "$host" ] || run=claude
 for cmd in git jq "$run"; do
@@ -172,8 +182,8 @@ file=docs/tasks/$task.md
 [ -f "$file" ] || stop 2 "нет таск-файла $file"
 project=$(basename "$root")
 
-# пределы цикла из config.yml клона, рядом с движком, — один раз на запуск: строка «ключ: значение», комментарии # и пустые строки пропускаются.
-# split_chars — порог раздела документации для /box-init и сессий, check_agent_model — модель агентов проверок оркестратора и /box-task: движку они не нужны, у модели проверяется вид значения.
+# пределы цикла и модели этапов из config.yml клона, рядом с движком, — один раз на запуск: строка «ключ: значение», комментарии # и пустые строки пропускаются.
+# split_chars — порог раздела документации для /box-init и сессий, check_agent_model — модель агентов проверок оркестратора и /box-task: движку они не нужны, у модели проверяется алиас.
 # Неизвестный ключ или значение не того вида — отказ запуска с номером строки
 conf=$(dirname "$self")/config.yml
 from=
@@ -193,28 +203,38 @@ if [ -f "$conf" ]; then
       max_turns) var=max_turns ;;
       alert_minutes) var=alert ;;
       split_chars) var= ;;
-      check_agent_model)
-        [[ $value =~ ^[a-z]+$ ]] || stop 2 "$conf, строка $n: у ключа $key значение «$value» — нужен алиас модели: opus, sonnet, haiku или fable"
+      check_agent_model | research_model | setup_check_model | work_model | review_model | qa_model)
+        [[ -n $value && " $models " == *" $value "* ]] || stop 2 "$conf, строка $n: у ключа $key значение «$value» — нужен алиас модели: opus, sonnet, haiku или fable"
+        [ "$key" = check_agent_model ] || { printf -v "$key" %s "$value"; from+=" $key"; }
         continue ;;
-      *) stop 2 "$conf, строка $n: неизвестный ключ «$key» — известные: max_iterations, pause_seconds, max_idle_iterations, max_turns, alert_minutes, split_chars, check_agent_model" ;;
+      *) stop 2 "$conf, строка $n: неизвестный ключ «$key» — известные: max_iterations, pause_seconds, max_idle_iterations, max_turns, alert_minutes, split_chars, check_agent_model, research_model, setup_check_model, work_model, review_model, qa_model" ;;
     esac
     [[ $value =~ ^[0-9]+$ ]] || stop 2 "$conf, строка $n: у ключа $key значение «$value» — нужно целое число"
     [ -z "$var" ] || { printf -v "$var" %d "$((10#$value))"; from+=" $var"; }
   done <"$conf"
 fi
-# строка старта: действующие пределы по источнику — путь конфига или значение по умолчанию
-own= def=
-for d in max_iter:'итераций за запуск %s' pause:'пауза %s с' max_idle:'итераций подряд без прогресса %s' max_turns:'ходов итерации %s' alert:'алерт таймера через %s мин'; do
-  var=${d%%:*}
-  printf -v item "${d#*:}" "${!var}"
-  case "$from " in
-    *" $var "*) own+=${own:+, }$item ;;
-    *) def+=${def:+, }$item ;;
-  esac
-done
+# строки старта: действующие значения по источнику — путь конфига или значение по умолчанию; значение — «переменная:формат»
 none=
 [ -f "$conf" ] || none=" ($conf нет)"
-say "пределы цикла${own:+ из $conf: $own}${own:+${def:+;}}${def:+ по умолчанию$none: $def}"
+sources() {
+  local title=$1 d var item own= def=
+  shift
+  for d; do
+    var=${d%%:*}
+    printf -v item "${d#*:}" "${!var}"
+    case "$from " in
+      *" $var "*) own+=${own:+, }$item ;;
+      *) def+=${def:+, }$item ;;
+    esac
+  done
+  say "$title${own:+ из $conf: $own}${own:+${def:+;}}${def:+ по умолчанию$none: $def}"
+}
+sources 'пределы цикла' max_iter:'итераций за запуск %s' pause:'пауза %s с' max_idle:'итераций подряд без прогресса %s' max_turns:'ходов итерации %s' alert:'алерт таймера через %s мин'
+if [ -n "$model" ]; then
+  say "модель всех итераций запуска — $model, флаг --model: модели этапов конфига не действуют"
+else
+  sources 'модели итераций по этапам' research_model:'ресерч %s' setup_check_model:'проверка постановки %s' work_model:'основная работа %s' review_model:'ревью %s' qa_model:'QA %s'
+fi
 
 # сервис claude — в claude-box.yml проекта явным -f: контейнер собирается только по нему, основной compose-файл проекта, дополнения и COMPOSE_FILE из .env в сборку не входят
 cf=claude-box.yml
@@ -319,6 +339,14 @@ trap 'interrupted=1' INT
 # число закрытых чекбоксов очереди в «Постановке» таск-файла со stdin
 closed() { sed -n '/^## Постановка/,/^## /p' | grep -c '^- \[x\]'; }
 
+# этап первого открытого шага очереди в «Постановке» таск-файла со stdin: название из последней строки «Этап <N> — <название>.» над шагом,
+# у «ревью <K>» и «QA <K>» — без номера; шаг до первой строки этапа и очередь без открытого шага — пусто
+stage() {
+  sed -n '/^## Постановка/,/^## /p' | awk '
+    /^Этап [0-9]+ — / { s = $0; sub(/^Этап [0-9]+ — /, "", s); sub(/\..*/, "", s); sub(/ [0-9]+$/, "", s) }
+    /^- \[ \]/ { print s; exit }'
+}
+
 # ответ на блокер — пользователя или оркестратора: строка «ответ:» в секции «Блокер» в любом регистре.
 # Регистр кириллицы grep сводит в UTF-8 локали, в локали C совпадает только «ответ:»
 answered() { sed -n '/^## Блокер/,$p' "$file" | grep -qi '^ответ:'; }
@@ -416,6 +444,27 @@ $services"
   step=${step#- \[ \] }
   [ "${#step}" -le 80 ] || step="${step:0:80}…"
   logl "задача $task — итерация $i/$max_iter, шаг $(($(closed <"$file") + 1))/$(grep -c . <<<"$queue") «$step», сессия $sid"
+  # модель итерации — строкой журнала следом: флаг --model запуска или модель этапа шага; шаг вне этапов списка — без --model, модель по настройкам Claude Code.
+  # Продолжение оборванной сессии берёт этап из таск-файла последнего коммита: сессия могла закрыть чекбокс шага в рабочем дереве, а смена модели пишет кэш всей беседы заново
+  if [ -n "$model" ]; then
+    imodel=$model why='флаг --model запуска'
+  else
+    if [ -n "$resume_id" ]; then stg=$(g show "HEAD:$file" 2>/dev/null | stage); else stg=$(stage <"$file"); fi
+    case $stg in
+      ресерч) imodel=$research_model ;;
+      'проверка постановки') imodel=$setup_check_model ;;
+      'основная работа') imodel=$work_model ;;
+      ревью) imodel=$review_model ;;
+      QA) imodel=$qa_model ;;
+      *) imodel= ;;
+    esac
+    why="этап «$stg»"
+    [ -n "$stg" ] || why='шаг вне этапов'
+    [ -n "$imodel" ] || [ -z "$stg" ] || why+=' вне списка этапов'
+  fi
+  mflag=()
+  [ -z "$imodel" ] || mflag=(--model "$imodel")
+  logl "модель итерации $i: ${imodel:-по настройкам Claude Code} — $why"
   t0=$SECONDS
 
   # ход итерации — фоном, пока жива метка
@@ -440,7 +489,7 @@ $services"
   start=(-p "/box-next $task" --session-id "$sid")
   [ -z "$resume_id" ] || start=(-p "Сессию оборвал технический сбой: сеть, API или лимит подписки. Продолжи шаг с места обрыва и заверши сессию по docs/PROTOCOL.md." --resume "$sid")
   # строка системного промпта итерации — правило итерации без человека целиком: вопрос, просьба руками и отклонённая команда идут блокером
-  args=("${start[@]}" --permission-mode "$mode" --permission-prompts none
+  args=("${start[@]}" "${mflag[@]}" --permission-mode "$mode" --permission-prompts none
     --append-system-prompt "Эта сессия — итерация движка agent-loop.sh: человека рядом нет, последнее сообщение сессии никто не читает, а статус «в работе» движок запускает на тот же шаг новой сессией. Поэтому вопрос пользователю, просьба сделать руками и команда, отклонённая проверкой разрешений Claude Code, — секцией «Блокер» таск-файла со статусом «блокер» по docs/PROTOCOL.md § Таск-файлы; отклонённая команда идёт в секцию просьбой сделать руками, готовой строкой."
     --output-format json --max-turns "$max_turns")
   # окружение итерации: сигнал context-guard — протокол молча; кэш промпта на пять минут вместо часового по умолчанию подписки — отсчёт идёт
