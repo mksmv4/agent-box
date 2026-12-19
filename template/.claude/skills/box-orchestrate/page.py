@@ -440,8 +440,10 @@ def render_common(page, state, task_file, log, task, now, extra, root, store, no
     its, last = read_log(log, task)
     closed = sum(done for done, _ in steps)
     total = len(steps)
-    cur = next((name for done, name in steps if not done), '')
-    on = {'идёт': RUN, 'стоит': STAND, **ASK}.get(state, TODO)
+    # текущий шаг — первый открытый по номеру в очереди: короткие имена шагов повторяются, например «Сервер»
+    first = next((k for k, (done, _) in enumerate(steps, 1) if not done), 0)
+    cur = steps[first - 1][1] if first else ''
+    on ={'идёт': RUN, 'стоит': STAND, **ASK}.get(state, TODO)
     meta = ['<p class="meta">', f'  {label(READY if state == "готово" else on)}',
             f'  <span>{len(its)} {plural(len(its), "итерация", "итерации", "итераций")}</span>']
     if its:
@@ -455,7 +457,7 @@ def render_common(page, state, task_file, log, task, now, extra, root, store, no
     }[state]
     rows = []
     for k, (done, name) in enumerate(steps, 1):
-        mark = DONE if done else (on if name == cur and state != 'готово' else TODO)
+        mark = DONE if done else (on if k == first and state != 'готово' else TODO)
         for n, title in stages.get(k, []):
             rows += [f'<tr class="stage" data-stage="{n}"><td colspan="3">{esc(title)}</td></tr>', *([notes[n]] if n in notes else [])]
         rows.append(f'<tr><td class="n">{k}</td><td>{esc(name)}</td><td class="nw">{label(mark)}</td></tr>')
