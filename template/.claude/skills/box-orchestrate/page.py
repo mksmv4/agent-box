@@ -30,6 +30,9 @@ NO_QA = '<p class="note">Вопросов пока не было.</p>'
 STATE = {'iteration': 'идёт', 'question': 'ждёт решения', 'answer': 'стоит', 'stop': 'стоит', 'done': 'готово'}
 # метки состояний: слово и класс цвета
 RUN, WAIT, STAND = ('идёт', 'st-run'), ('ждёт решения', 'st-wait'), ('стоит', 'st-part')
+HANDS = ('ждёт твоих действий', 'st-wait')
+# состояния, в которых ход за пользователем: вопрос с решением и просьба сделать руками
+ASK = {WAIT[0]: WAIT, HANDS[0]: HANDS}
 FAIL, FAILED, PART = ('сбой', 'st-fail'), ('сбой', 'st-failed'), ('не закончен', 'st-part')
 DONE, READY, PAST, TODO = ('сделано', 'st-done'), ('готово', 'st-done'), ('вопрос снят', 'st-past'), ('впереди', 'st-todo')
 PASSED, MISSED = ('прошёл', 'st-done'), ('не прошёл', 'st-failed')
@@ -182,7 +185,7 @@ def outcome(its, n, state, closed):
         return FAIL if last and state != 'идёт' else FAILED
     status = it['end']['status']
     if status == 'блокер':
-        return WAIT if last and state == 'ждёт решения' else PAST
+        return ASK[state] if last and state in ASK else PAST
     if status == 'готово' or (its[n + 1]['k'] if not last else closed + 1) > it['k']:
         return DONE
     return PART
@@ -271,6 +274,8 @@ def render_now(state, its, last, extra):
         first = f'{ENGINE[0].upper()}{ENGINE[1:]} запущен.'
     elif state == 'ждёт решения':
         first = f'Движок стоит{f" с {last}" if last else ""} и ждёт твоего решения: вопрос и что будет после каждого варианта — <a href="#ask">выше</a>. После ответа {ORCH} сделает по твоему выбору.'
+    elif state == 'ждёт твоих действий':
+        first = f'Движок стоит{f" с {last}" if last else ""} и ждёт твоих действий: что и где сделать — <a href="#ask">выше</a>. Когда сделаешь, {ORCH} сверит итог и продолжит задачу.'
     elif state == 'готово':
         first = f'Задача готова: все шаги сделаны{f", последняя итерация кончилась в {last}" if last else ""}.'
     else:
@@ -436,7 +441,7 @@ def render_common(page, state, task_file, log, task, now, extra, root, store, no
     closed = sum(done for done, _ in steps)
     total = len(steps)
     cur = next((name for done, name in steps if not done), '')
-    on = {'идёт': RUN, 'ждёт решения': WAIT, 'стоит': STAND}.get(state, TODO)
+    on = {'идёт': RUN, 'стоит': STAND, **ASK}.get(state, TODO)
     meta = ['<p class="meta">', f'  {label(READY if state == "готово" else on)}',
             f'  <span>{len(its)} {plural(len(its), "итерация", "итерации", "итераций")}</span>']
     if its:
@@ -444,6 +449,7 @@ def render_common(page, state, task_file, log, task, now, extra, root, store, no
     where = {
         'идёт': f'Шагов сделано — {closed} из {total}, идёт шаг «{esc(cur)}». Решения от тебя сейчас не ждут — <a href="#now">раздел «Сейчас»</a>.',
         'ждёт решения': f'Шагов сделано — {closed} из {total}, шаг «{esc(cur)}» ждёт твоего решения — <a href="#ask">к вопросу</a>.',
+        'ждёт твоих действий': f'Шагов сделано — {closed} из {total}, шаг «{esc(cur)}» ждёт твоих действий — <a href="#ask">что сделать</a>.',
         'стоит': f'Шагов сделано — {closed} из {total}, движок стоит — <a href="#now">раздел «Сейчас»</a>.',
         'готово': 'Все шаги сделаны, задача готова — <a href="#now">раздел «Сейчас»</a>.',
     }[state]
@@ -462,7 +468,7 @@ def render_common(page, state, task_file, log, task, now, extra, root, store, no
     toc, browser = render_browser(root, task, stages, store)
     page = put(page, 'toc-browser', toc)
     page = put(page, 'browser', browser)
-    if state != 'ждёт решения':
+    if state not in ASK:
         page = put(page, 'toc-ask', [])
         page = put(page, 'ask', [])
     return page, cur, status
@@ -534,19 +540,26 @@ def places(hands):
 def render_ask(data, root, store, copies, lost):
     qs = data['questions']
     many = len(qs) > 1
-    top = ['<div class="ask-top">', '  <h2>Ждёт решения</h2>']
+    # варианты и рекомендация — у вопроса с решением, у просьбы сделать руками — только шаги
+    asked = [q for q in qs if not q.get('hands')]
+    top = ['<div class="ask-top">', f'  <h2>{(WAIT if asked else HANDS)[0].capitalize()}</h2>']
     top += ['  <p class="q">' + (f'Вопрос {q["n"]}. ' if q.get('n') else '') + f'{esc(q["q"])}</p>' for q in qs]
-    if many:
+    if len(asked) > 1:
         top.append('  <p>Ответ — вариант на каждый вопрос в окне вопроса в чате оркестратора — Claude, который ведёт задачу. Свой вариант окно примет текстом.</p>')
-    else:
-        top.append(f'  <p>Ответ — один из <a href="#opts-1">{COUNT.get(len(qs[0]["options"]), "")} вариантов ниже</a> в окне вопроса в чате оркестратора — Claude, который ведёт задачу. Свой вариант окно примет текстом.</p>')
+    elif asked:
+        top.append(f'  <p>Ответ — один из <a href="#opts-{qs.index(asked[0]) + 1}">{COUNT.get(len(asked[0]["options"]), "")} вариантов ниже</a> в окне вопроса в чате оркестратора — Claude, который ведёт задачу. Свой вариант окно примет текстом.</p>')
+    if len(asked) < len(qs):
+        top.append('  <p>Шаги приходят по одному в чат оркестратора — Claude, который ведёт задачу. Ниже — где делать каждый.</p>')
     body = ['<div class="ask-body">'] + [f'  <p class="note">{esc(s)}</p>' for s in data.get('answered', [])]
     for i, q in enumerate(qs, 1):
         if many:
-            body.append(f'  <h3>Вопрос {q.get("n", i)}</h3>')
+            body.append('  <h3>Сделать руками</h3>' if q.get('hands') else f'  <h3>Вопрос {q.get("n", i)}</h3>')
         body += ['  <p class="kind">Что происходит</p>', *('  ' + p for p in paras(q['about'])),
                  *('  ' + s for s in (places(q['hands']) if q.get('hands') else [])),
-                 *('  ' + s for s in look(q, root, store, copies, lost)), '  <p class="kind">Варианты</p>', f'  <div class="opts" id="opts-{i}">']
+                 *('  ' + s for s in look(q, root, store, copies, lost))]
+        if q.get('hands'):
+            continue
+        body += ['  <p class="kind">Варианты</p>', f'  <div class="opts" id="opts-{i}">']
         for letter, o in zip(LETTERS, q['options']):
             body += [f'    <div class="opt" id="opt-{i}-{letter}">', f'      <h4>{esc(o["title"])}</h4>',
                      f'      <p>{esc(o["text"])}</p>', '    </div>']
@@ -609,6 +622,8 @@ def main():
             fail(3, f'{rel}: в каркасе страницы нет стилей схемы мест — сначала команда new, затем эта команда снова')
         before = page
         state = STATE[cmd]
+        if cmd == 'question' and all(q.get('hands') for q in data['questions']):
+            state = HANDS[0]
         extra = paras(text) if cmd in ('stop', 'done') else []
         if cmd == 'answer':
             extra = ['<p>Ответ получен — он в разделе <a href="#qa">«Вопросы и ответы»</a>.</p>']
@@ -616,7 +631,7 @@ def main():
         if cmd == 'iteration' and text.strip():
             page = put(page, 'its-note', [f'<p class="note">{esc(" ".join(text.split()))}</p>'])
         if cmd == 'question':
-            page = put(page, 'toc-ask', ['<li><a href="#ask">Ждёт решения</a></li>'])
+            page = put(page, 'toc-ask', [f'<li><a href="#ask">{state.capitalize()}</a></li>'])
             page = put(page, 'ask', render_ask(data, root, pages / task, copies, lost))
         if cmd == 'answer':
             items = []
