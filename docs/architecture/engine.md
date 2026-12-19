@@ -12,7 +12,7 @@
 
 ```bash
 CONTEXT_GUARD_MODE=protocol CLAUDE_CODE_PROMPT_CACHE_TTL=5m claude -p "/box-next <задача>" --session-id <uuid> \
-  --model <модель этапа> --permission-mode auto --permission-prompts none --append-system-prompt "<строка итерации>" \
+  --model <модель этапа> --settings '{"includeGitInstructions": false}' --permission-mode auto --permission-prompts none --append-system-prompt "<строка итерации>" \
   --output-format json --max-turns 200
 ```
 
@@ -21,7 +21,7 @@ CONTEXT_GUARD_MODE=protocol CLAUDE_CODE_PROMPT_CACHE_TTL=5m claude -p "/box-next
 ```bash
 docker compose -f claude-box.yml --progress quiet run --rm -T --entrypoint claude-box-firewall \
   -e CONTEXT_GUARD_MODE=protocol -e CLAUDE_CODE_PROMPT_CACHE_TTL=5m claude -p "/box-next <задача>" --session-id <uuid> \
-  --model <модель этапа> --permission-mode bypassPermissions --permission-prompts none --append-system-prompt "<строка итерации>" \
+  --model <модель этапа> --settings '{"includeGitInstructions": false}' --permission-mode bypassPermissions --permission-prompts none --append-system-prompt "<строка итерации>" \
   --output-format json --max-turns 200 </dev/null
 ```
 
@@ -53,9 +53,10 @@ docker compose -f claude-box.yml --progress quiet run --rm -T --entrypoint claud
   - SIGTERM — ход обрывается без итога: код 143, stdout пуст;
   - неверный флаг — код 1, stdout пуст, ошибка в stderr.
 - `--model <алиас>` — модель итерации: этапа шага или флага `--model` движка; шаг вне этапов списка идёт без флага.
+- `--settings '{"includeGitInstructions": false}'` — старт итерации без снимка git status и без встроенных указаний Claude Code о коммитах и PR в описании инструмента Bash (https://code.claude.com/docs/en/settings-reference § `includeGitInstructions`). Начало запроса двух итераций подряд тогда совпадает, пока прежние правила проекта, модель и день, и итерация, начатая в пределах пяти минут от последнего ответа прошлой, читает старт из кэша; со снимком git кэш обрывается на нём, и каждая итерация пишет остаток старта заново. Проба 2026-12-19 на CLI 2.1.353, две сессии `-p` подряд с коммитом между ними: с аргументом вторая читает из кэша весь старт первой, без него — половину (`researches/2026-12-14-stage-model.md` § Тема 2 — кэш промпта, «Форк с отпечатком правил»). Проба 2026-12-19 на копии движка с заглушками `claude` и `docker`, которые печатают свои аргументы: аргумент есть у каждой итерации — в контейнере после имени сервиса, с `--host` и с `--resume`. Цена: описание инструмента Bash у итерации своё, и общий старт Claude Code около 12 тыс. токенов, который сессии `-p` одной версии читают из кэша друг друга, итерация без соседа в пределах пяти минут пишет заново; итог пересчёта по 124 итерациям хоста — экономия до 4,0% цены итераций, верхняя граница. Правила коммита итерации — протокол проекта: `PROTOCOL.md` § Протокол сессии, «Завершение», пункт 4, вместе с правилом о файлах с секретами.
 - `--session-id <uuid>` — идентификатор сессии задаёт движок до запуска: алерт таймера называет сессию, пока она идёт, и сообщение о провале без JSON — тоже; в итоге JSON `session_id` тот же (проба 2026-10-01).
 - `--max-turns 200` — потолок ходов итерации против зацикливания, только для `-p`; 200 — значение по умолчанию, оставлено пользователем после замера обкатки 2026-10-04 — вчетверо выше самой длинной итерации, 50 ходов (`researches/2026-08-31-audit-and-headless.md` § Часть 5); пересматривается, когда наберутся итерации с кодом. Окно контекста итерацию не ограничивает: у предела автосжатие продолжает сессию, а context-guard останавливает её только через послушание модели.
-- `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` в окружении итерации (CLI ≥ 2.1.242) — кэш промпта на пять минут вместо часового, который Claude Code на подписке берёт для `-p` по умолчанию: отсчёт идёт от последнего вызова, вызовы внутри итерации идут чаще, а следующая итерация — новая сессия с другим снимком git, то есть с другим началом кэша; запись в кэш на час стоит 2× входа, на пять минут — 1,25× (https://code.claude.com/docs/en/prompt-caching). Пауза между вызовами дольше пяти минут — одна перезапись кэша. Проверка — `usage.cache_creation` в JSON итога: записи в `ephemeral_5m_input_tokens` (проба 2026-10-06 на CLI 2.1.291).
+- `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` в окружении итерации (CLI ≥ 2.1.242) — кэш промпта на пять минут вместо часового, который Claude Code на подписке берёт для `-p` по умолчанию: отсчёт идёт от последнего вызова, вызовы внутри итерации идут чаще, а следующая итерация читает старт прошлой из кэша, только когда начинается в пределах пяти минут от её последнего ответа (пункт `--settings` выше); запись в кэш на час стоит 2× входа, на пять минут — 1,25× (https://code.claude.com/docs/en/prompt-caching). Пауза между вызовами дольше пяти минут — одна перезапись кэша. Проверка — `usage.cache_creation` в JSON итога: записи в `ephemeral_5m_input_tokens` (проба 2026-10-06 на CLI 2.1.291).
 - Лимит подписки общий для всех поверхностей — пятичасовое окно и недельное; headless-прогон при упоре в лимит падает.
 - Живое наблюдение — `--output-format stream-json --verbose --include-partial-messages` с `tee` в лог.
 
