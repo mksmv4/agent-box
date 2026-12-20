@@ -443,7 +443,7 @@ def render_common(page, state, task_file, log, task, now, extra, root, store, no
     # текущий шаг — первый открытый по номеру в очереди: короткие имена шагов повторяются, например «Сервер»
     first = next((k for k, (done, _) in enumerate(steps, 1) if not done), 0)
     cur = steps[first - 1][1] if first else ''
-    on ={'идёт': RUN, 'стоит': STAND, **ASK}.get(state, TODO)
+    on = {'идёт': RUN, 'стоит': STAND, **ASK}.get(state, TODO)
     meta = ['<p class="meta">', f'  {label(READY if state == "готово" else on)}',
             f'  <span>{len(its)} {plural(len(its), "итерация", "итерации", "итераций")}</span>']
     if its:
